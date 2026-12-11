@@ -36,20 +36,40 @@
             <tbody id="adminBookingsTable"></tbody>
         </table>
     </div>
-    <div class="panel-box">
-        <h2>Управление пользователями и ролями</h2>
-        <table class="admin-table">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>ФИО</th>
-                    <th>Телефон</th>
-                    <th>Роль в системе</th>
-                </tr>
-            </thead>
-            <tbody id="users-table-body"></tbody>
-        </table>
-    </div>
+   <div class="panel-box">
+    <h2>Добавить сотрудника (менеджера)</h2>
+    <form id="createManagerForm" style="display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 15px; align-items: end; margin-bottom: 30px;">
+       <div class="form-group" style="margin-bottom: 0;">
+            <label>ФИО сотрудника</label>
+            <input type="text" id="mgr-fullname" placeholder="Иванов Иван Иванович" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+            <label>Телефон (логин)</label>
+            <input type="text" id="mgr-phone" placeholder="+7 (999) 000-00-00" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0; position: relative;">
+            <label>Пароль</label>
+            <input type="password" id="mgr-password" placeholder="Пароль" required>
+            <button type="button" onclick="toggleMgrPassword()" style="position: absolute; right: 10px; bottom: 10px; background: none; border: none; color: #888; cursor: pointer; font-size: 16px;">👁</button>
+        </div>
+        <button type="submit" class="btn-main">Создать менеджера</button>
+    </form>
+
+    <h2>Управление пользователями и ролями</h2>
+    <table class="admin-table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>ФИО</th>
+                <th>Телефон</th>
+                <th>Роль в системе</th>
+                <th>Действие</th>
+            </tr>
+        </thead>
+        <tbody id="users-table-body"></tbody>
+    </table>
+</div>
+
 
 
 </div>
@@ -124,43 +144,83 @@
 
     // Загружаем заявки при открытии страницы
     loadAdminBookings();
-            async function loadUsers() {
-            const res = await fetch('/api/admin/users');
-            if (!res.ok) return;
-            const users = await res.json();
-            const tbody = document.getElementById('users-table-body');
-                        tbody.innerHTML = users.map(u => `
-                <tr>
-                    <td>#${u.id}</td>
-                    <td><b>${u.fullname}</b></td>
-                    <td>${u.phone}</td>
-                    <td>
-                        <select class="role-select" onchange="changeUserRole(${u.id}, this.value)">
-                            <option value="user" ${u.role === 'user' ? 'selected' : ''}>Клиент (user)</option>
-                            <option value="manager" ${u.role === 'manager' ? 'selected' : ''}>Менеджер (manager)</option>
-                            <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Администратор (admin)</option>
-                        </select>
-                    </td>
-                </tr>
-            `).join('');
-        }
+    async function loadUsers() {
+    const res = await fetch('/api/admin/users');
+    if (!res.ok) return;
+    const users = await res.json();
+    const tbody = document.getElementById('users-table-body');
+    tbody.innerHTML = users.map((u, index) => `
+        <tr>
+            <td>${index + 1}</td>
+            <td><b>${u.fullname}</b></td>
+            <td>${u.phone}</td>
+            <td>
+                <select class="role-select" onchange="changeUserRole(${u.id}, this.value)">
+                    <option value="user" ${u.role === 'user' ? 'selected' : ''}>Клиент (user)</option>
+                    <option value="manager" ${u.role === 'manager' ? 'selected' : ''}>Менеджер (manager)</option>
+                    <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Администратор (admin)</option>
+                </select>
+            </td>
+            <td>
+                <button class="btn-main" style="background: #ff4444; color: #fff; padding: 6px 12px; font-size: 12px;" onclick="deleteUser(${u.id})">Удалить</button>
+            </td>
+        </tr>
+    `).join('');
+}
 
-        async function changeUserRole(userId, newRole) {
-            const res = await fetch(`/api/admin/user/${userId}/role`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ role: newRole })
-            });
-            const data = await res.json();
-            if (res.ok) {
-                alert('Роль пользователя успешно обновлена!');
-            } else {
-                alert(data.message || 'Ошибка при смене роли');
-                loadUsers();
-            }
-        }
-
+async function changeUserRole(userId, newRole) {
+    const res = await fetch(`/api/admin/user/${userId}/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole })
+    });
+    const data = await res.json();
+    if (res.ok) {
+        alert('Роль пользователя успешно обновлена!');
+    } else {
+        alert(data.message || 'Ошибка при смене роли');
         loadUsers();
+    }
+}
+
+document.getElementById('createManagerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/create-manager', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            fullname: document.getElementById('mgr-fullname').value,
+            phone: document.getElementById('mgr-phone').value,
+            password: document.getElementById('mgr-password').value
+        })
+    });
+    const data = await res.json();
+    if (res.ok) {
+        alert('Учётная запись менеджера создана!');
+        document.getElementById('createManagerForm').reset();
+        loadUsers();
+    } else {
+        alert(data.message || 'Ошибка при создании сотрудника');
+    }
+});
+
+async function deleteUser(userId) {
+    if (!confirm('Удалить учётную запись пользователя?')) return;
+    const res = await fetch(`/api/admin/user/${userId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok) {
+        loadUsers();
+    } else {
+        alert(data.message || 'Ошибка при удалении');
+    }
+}
+
+loadUsers();
+
+function toggleMgrPassword() {
+    const input = document.getElementById('mgr-password');
+    input.type = input.type === 'password' ? 'text' : 'password';
+}
 
 </script>
 

@@ -51,10 +51,9 @@
             <a href="/logout" class="logout">🚪 Выйти</a>
         </div>
     </div>
-
-                {% if session.get('role') not in ['admin', 'manager'] %}
-                    <a href="#schedule" class="btn-main" style="text-decoration: none;">Выбрать тренировку</a>
-                {% endif %}
+            {% if session.get('role') not in ['admin', 'manager'] %}
+                <a href="#schedule" class="btn-main" style="text-decoration: none;">Выбрать тренировку</a>
+            {% endif %}
             {% else %}
                 <button id="open-login-btn" class="btn-outline" style="padding: 8px 15px;">Войти</button>
                 <button class="btn-main open-modal-btn">Регистрация</button>
@@ -241,10 +240,11 @@
                 <h3>СТАРТ</h3>
                 <div class="price">1 990 ₽ <span>/ мес.</span></div>
                 <ul class="features">
-                    <li>Тренажёрный зал (с 07:00 до 16:00)</li>
+                    <li>Тренажёрный зал (07:00–22:00)</li>
                     <li>Вводный инструктаж</li>
-                    <li>Раздевалки и душевые</li>
+                    <li>1 активная групповая тренировка</li>
                 </ul>
+                <button class="btn-outline" style="width: 100%; margin-top: 20px;" onclick="chooseTariff('Старт')">Выбрать тариф</button>
             </div>
             <div class="tariff-card popular">
                 <div class="badge">ПОПУЛЯРНЫЙ</div>
@@ -252,20 +252,20 @@
                 <div class="price">2 990 ₽ <span>/ мес.</span></div>
                 <ul class="features">
                     <li>Безлимитный тренажёрный зал</li>
-                    <li>Групповые тренировки</li>
-                    <li>2 групповых занятия в подарок</li>
-                    <li>Раздевалки и душевые</li>
+                    <li>Безлимитные групповые тренировки</li>
+                    <li>Раздевалки, душевые и сауна</li>
                 </ul>
+                <button class="btn-main" style="width: 100%; margin-top: 20px;" onclick="chooseTariff('Оптимальный')">Выбрать тариф</button>
             </div>
             <div class="tariff-card">
                 <h3>ПРЕМИУМ</h3>
                 <div class="price">4 990 ₽ <span>/ мес.</span></div>
                 <ul class="features">
-                    <li>Полный безлимит клуба</li>
-                    <li>Персональный тренер на месяц</li>
-                    <li>Сауна и фито-бар</li>
-<li>Индивидуальная программа</li>
+                     <li>Полный безлимит клуба</li>
+                    <li>Групповые тренировки без ограничений</li>
+                    <li>Персональный тренинг с тренером</li>
                 </ul>
+                <button class="btn-outline" style="width: 100%; margin-top: 20px;" onclick="chooseTariff('Премиум')">Выбрать тариф</button>
             </div>
         </div>
     </section>
@@ -421,7 +421,7 @@
             }
         });
 
-        // QR модалка
+        // QR
         function openQr(type) {
             const modal = document.getElementById('qrModal');
             const title = document.getElementById('qrTitle');
@@ -599,6 +599,7 @@
                         goal: formData.get('goal')
                     })
                 });
+                const data = await res.json();
                 if (res.ok) {
                     msg.style.color = 'var(--accent)';
                     msg.textContent = 'Заявка отправлена! Ожидайте уведомление.';
@@ -609,7 +610,7 @@
                     }, 1200);
                 } else {
                     msg.style.color = '#ff4444';
-                    msg.textContent = 'Ошибка отправки';
+                    msg.textContent = data.message || 'Ошибка отправки';
                 }
             });
         }
@@ -655,10 +656,23 @@
                 }
             });
         }
-    function openPersonalModal() {
-        document.getElementById('userDropdown').classList.remove('active');
-        document.getElementById('personalModal').style.display = 'flex';
+    async function openPersonalModal() {
+    const dropdown = document.getElementById('userDropdown');
+    if (dropdown) dropdown.classList.remove('active');
+
+    const res = await fetch('/api/user-tariff');
+    if (res.status === 401) {
+        document.getElementById('login-modal').style.display = 'flex';
+        return;
+    }
+    const data = await res.json();
+    if (data.tariff !== 'Премиум') {
+        alert('Персональный тренинг доступен только по абонементу «Премиум»!');
+        return;
+    }
+    document.getElementById('personalModal').style.display = 'flex';
 }
+
 
     function openNotificationsModal() {
         document.getElementById('userDropdown').classList.remove('active');
@@ -697,6 +711,24 @@ async function openMyTrainingsModal() {
             </div>
         `;
     }).join('');
+}
+
+async function chooseTariff(tariffName) {
+    const res = await fetch('/api/select-tariff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tariff: tariffName })
+    });
+    const data = await res.json();
+    if (res.ok) {
+        alert(`Абонемент «${tariffName}» успешно подключён к вашему профилю!`);
+        location.reload();
+    } else if (res.status === 401) {
+        alert('Для выбора абонемента войдите в аккаунт или зарегистрируйтесь.');
+        openModal('login-modal');
+    } else {
+        alert(data.message || 'Ошибка при выборе тарифа');
+    }
 }
 
     </script>

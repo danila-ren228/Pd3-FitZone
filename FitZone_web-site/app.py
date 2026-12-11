@@ -1,4 +1,5 @@
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
 import psycopg2
 
@@ -16,29 +17,6 @@ def get_db():
 app = Flask(__name__)
 app.secret_key = 'fitzone_secret_key'
 
-# Автоматическое создание таблицы уведомлений и полей для персональных тренировок
-def init_db():
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS notifications (
-                id SERIAL PRIMARY KEY,
-                client_id INTEGER REFERENCES clients(id) ON DELETE CASCADE,
-                message TEXT NOT NULL,
-                is_read BOOLEAN DEFAULT FALSE,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
-        cursor.execute("ALTER TABLE bookings ALTER COLUMN workout_id DROP NOT NULL;")
-        cursor.execute("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS custom_info TEXT;")
-        conn.commit()
-        cursor.close()
-        conn.close()
-    except Exception as e:
-        print("DB init note:", e)
-
-init_db()
 
 # --- СТРАНИЦЫ ---
 @app.route('/')
@@ -91,21 +69,33 @@ def logout():
 @app.route('/api/login', methods=['POST'])
 def login():
     data = request.get_json()
+    login_val = (data.get('login') or '').strip()
+    password_val = (data.get('password') or '').strip()
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("SELECT id, fullname, role FROM clients WHERE phone = %s AND password = %s", (data.get('login'), data.get('password')))
+        cursor.execute("SELECT id, fullname, role, password FROM clients WHERE phone = %s", (login_val,))
         user = cursor.fetchone()
         cursor.close()
         conn.close()
-        
+
+        is_valid = False
+        stored_pw = ''
         if user:
+
+            stored_pw = user[3] or ''
+            try:
+                is_valid = check_password_hash(stored_pw, password_val)
+            except Exception:
+                is_valid = False
+        
+        if is_valid or stored_pw == password_val:
             session['user_id'] = user[0]
             session['user_name'] = user[1]
             session['role'] = user[2]
             return jsonify({'status': 'success', 'role': user[2]}), 200
         else:
-            return jsonify({'status': 'error', 'message': 'Неверный телефон или пароль'}), 401
+            return jsonify({'status': 'error', 'message': 'Неверный телефон(логин) или пароль'}), 401
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
@@ -115,9 +105,10 @@ def register():
     try:
         conn = get_db()
         cursor = conn.cursor()
+        hashed_pw = generate_password_hash(data.get('password'))
         cursor.execute(
-            "INSERT INTO clients (fullname, phone, tariff, trainer_note, password, role) VALUES (%s, %s, %s, %s, %s, 'user')",
-            (data.get('fullname'), data.get('phone'), data.get('tariff'), data.get('trainer_note'), data.get('password'))
+            "INSERT INTO clients (fullname, phone, tariff, trainer_note, password, role) VALUES (%s, %s, %s, %s, %s, 'user') RETURNING id",
+            (data.get('fullname'), data.get('phone'), data.get('tariff', 'Не выбран'), data.get('trainer_note'), hashed_pw)
         )
         new_user = cursor.fetchone()
         conn.commit()
@@ -129,11 +120,42 @@ def register():
             session['user_id'] = new_user[0]
             session['user_name'] = data.get('fullname')
             session['role'] = 'user'
-
         return jsonify({'status': 'success'}), 200
+    except psycopg2.IntegrityError:
+        return jsonify({'status': 'error', 'message': 'Пользователь с таким телефоном уже существует'}), 400
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+    
+@app.route('/api/select-tariff', methods=['POST'])
+def select_tariff():
+    if not session.get('user_id'):
+        return jsonify({'status': 'error', 'message': 'Сначала войдите в систему'}), 401
+    data = request.get_json()
+    tariff = data.get('tariff')
+    if tariff not in ('Старт', 'Оптимальный', 'Премиум'):
+        return jsonify({'status': 'error', 'message': 'Некорректный тариф'}), 400
+    try:
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("UPDATE clients SET tariff = %s WHERE id = %s", (tariff, session['user_id']))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return jsonify({'status': 'success', 'tariff': tariff}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
+@app.route('/api/user-tariff', methods=['GET'])
+def get_user_tariff():
+    if not session.get('user_id'):
+        return jsonify({'tariff': None}), 401
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT tariff FROM clients WHERE id = %s", (session['user_id'],))
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    return jsonify({'tariff': row[0] if row else 'Не выбран'}), 200
 
 
 # --- API РАСПИСАНИЯ ---
@@ -204,6 +226,22 @@ def book_workout():
     try:
         conn = get_db()
         cursor = conn.cursor()
+        cursor.execute("SELECT tariff FROM clients WHERE id = %s", (user_id,))
+        t_row = cursor.fetchone()
+        user_tariff = t_row[0] if t_row and t_row[0] else 'Не выбран'
+
+        if user_tariff == 'Не выбран':
+            cursor.close()
+            conn.close()
+            return jsonify({'status': 'error', 'message': 'Сначала выберите абонемент в разделе «Абонементы»!'}), 403
+
+        if user_tariff == 'Старт':
+            cursor.execute("SELECT COUNT(*) FROM bookings WHERE client_id = %s AND status != 'Отклонено'", (user_id,))
+            if cursor.fetchone()[0] >= 1:
+                cursor.close()
+                conn.close()
+                return jsonify({'status': 'error', 'message': 'По тарифу «Старт» доступна только 1 активная запись. Перейдите на «Оптимальный»!'}), 403
+
         cursor.execute("SELECT free_seats FROM schedule WHERE id = %s", (workout_id,))
         workout = cursor.fetchone()
         
@@ -250,6 +288,15 @@ def book_personal():
     try:
         conn = get_db()
         cursor = conn.cursor()
+        cursor.execute("SELECT tariff FROM clients WHERE id = %s", (session['user_id'],))
+        t_row = cursor.fetchone()
+        user_tariff = t_row[0] if t_row and t_row[0] else 'Не выбран'
+
+        if user_tariff != 'Премиум':
+            cursor.close()
+            conn.close()
+            return jsonify({'status': 'error', 'message': 'Персональный тренинг доступен только по абонементу «Премиум»!'}), 403
+
         cursor.execute(
             "INSERT INTO bookings (client_id, workout_id, status, custom_info) VALUES (%s, NULL, 'Ожидает', %s)",
             (session['user_id'], info)
@@ -406,6 +453,50 @@ def update_user_role(user_id):
     cursor.close()
     conn.close()
     return jsonify({'status': 'success'}), 200
+
+@app.route('/api/admin/create-manager', methods=['POST'])
+def create_manager():
+    if session.get('role') != 'admin':
+        return jsonify({'status': 'error', 'message': 'Доступ запрещен'}), 403
+    data = request.get_json()
+    fullname = data.get('fullname', '').strip()
+    phone = data.get('phone', '').strip()
+    password = data.get('password', '').strip()
+    if not fullname or not phone or not password:
+        return jsonify({'status': 'error', 'message': 'Заполните все поля'}), 400
+    try:
+        conn = get_db()
+        cursor = conn.cursor()
+        hashed_pw = generate_password_hash(password)
+        cursor.execute(
+            "INSERT INTO clients (fullname, phone, tariff, trainer_note, password, role) VALUES (%s, %s, 'Сотрудник', 'Менеджер', %s, 'manager')",
+            (fullname, phone, hashed_pw)
+        )
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return jsonify({'status': 'success'}), 200
+    except psycopg2.IntegrityError:
+        return jsonify({'status': 'error', 'message': 'Этот телефон/логин уже занят'}), 400
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@app.route('/api/admin/user/<int:user_id>', methods=['DELETE'])
+def delete_user(user_id):
+    if session.get('role') != 'admin':
+        return jsonify({'status': 'error', 'message': 'Доступ запрещен'}), 403
+    if user_id == session.get('user_id'):
+        return jsonify({'status': 'error', 'message': 'Нельзя удалить собственную учётную запись'}), 400
+    try:
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM clients WHERE id = %s", (user_id,))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return jsonify({'status': 'success'}), 200
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)
