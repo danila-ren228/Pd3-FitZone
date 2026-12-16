@@ -43,7 +43,7 @@
 
 Дизайн пользовательского интерфейса создан в Figma.
 
-**[Открыть макет в Figma](https://www.figma.com/)**
+**[Открыть макет в Figma](https://www.figma.com/design/Gsj6QyjoK19FoDytBVe5k8/fitzone?m=auto&t=gj7CW4hx2KkQIJJP-1)**
 
 **Основные экраны FITZONE**:
 - Главная страница 
