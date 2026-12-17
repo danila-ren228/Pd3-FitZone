@@ -461,3 +461,9 @@ footer {
     border: 1px solid var(--border-color);
     cursor: pointer;
 }
+
+select option {
+    background-color: var(--bg-card);
+    color: var(--text-main);
+}
+

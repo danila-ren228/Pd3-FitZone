@@ -38,10 +38,18 @@
     </div>
    <div class="panel-box">
     <h2>Добавить сотрудника (менеджера)</h2>
-    <form id="createManagerForm" style="display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 15px; align-items: end; margin-bottom: 30px;">
+    <form id="createManagerForm" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; align-items: end; margin-bottom: 30px;">
        <div class="form-group" style="margin-bottom: 0;">
-            <label>ФИО сотрудника</label>
-            <input type="text" id="mgr-fullname" placeholder="Иванов Иван Иванович" required>
+            <label>Фамилия</label>
+            <input type="text" id="mgr-lastname" placeholder="Иванов" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+            <label>Имя</label>
+            <input type="text" id="mgr-firstname" placeholder="Иван" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+            <label>Отчество</label>
+            <input type="text" id="mgr-middlename" placeholder="Иванович">
         </div>
         <div class="form-group" style="margin-bottom: 0;">
             <label>Телефон (логин)</label>
@@ -189,7 +197,9 @@ document.getElementById('createManagerForm').addEventListener('submit', async (e
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-            fullname: document.getElementById('mgr-fullname').value,
+            last_name: document.getElementById('mgr-lastname').value,
+            first_name: document.getElementById('mgr-firstname').value,
+            middle_name: document.getElementById('mgr-middlename').value,
             phone: document.getElementById('mgr-phone').value,
             password: document.getElementById('mgr-password').value
         })

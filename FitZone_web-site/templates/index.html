@@ -273,7 +273,7 @@
     <!-- Футер (с рабочими кнопками соцсетей и QR-кодами) -->
     <footer>
         <div class="logo">FIT<span>ZONE</span></div>
-        <div>📍  ул. Спортивная, 15, Москва &nbsp;|&nbsp; 📞  +7 (999) 123-45-67</div>
+        <div>📍  ул. Спортивная, 15, Новокузнецк &nbsp;|&nbsp; 📞  +7 (999) 123-45-67</div>
         <div class="footer-socials">
             <button class="btn-outline" style="padding: 6px 12px; font-size: 12px;" onclick="openQr('telegram')">TELEGRAM (QR)</button>
             <button class="btn-outline" style="padding: 6px 12px; font-size: 12px;" onclick="openQr('max')">MAX (QR)</button>
@@ -287,8 +287,16 @@
             <h3 style="margin-bottom: 20px; text-align: center; color: var(--accent);">Запись на тренировку</h3>
             <form id="booking-form">
                 <div class="form-group">
-                    <label>Ваше ФИО:</label>
-                    <input type="text" id="fullname" placeholder="Иван Иванов" required>
+                    <label>Фамилия:</label>
+                    <input type="text" id="last_name" placeholder="Иванов" required>
+                </div>
+                <div class="form-group">
+                    <label>Имя:</label>
+                    <input type="text" id="first_name" placeholder="Иван" required>
+                </div>
+                <div class="form-group">
+                    <label>Отчество (при наличии):</label>
+                    <input type="text" id="middle_name" placeholder="Иванович">
                 </div>
                 <div class="form-group">
                     <label>Телефон:</label>
@@ -560,7 +568,9 @@
             statusMsg.style.color = 'var(--accent)';
             statusMsg.textContent = 'Регистрация...';
             const payload = {
-                fullname: document.getElementById('fullname').value,
+                last_name: document.getElementById('last_name').value,
+                first_name: document.getElementById('first_name').value,
+                middle_name: document.getElementById('middle_name').value,
                 phone: document.getElementById('phone').value,
                 password: document.getElementById('reg-password').value,
             };

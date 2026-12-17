@@ -74,7 +74,7 @@ def login():
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("SELECT id, fullname, role, password FROM clients WHERE phone = %s", (login_val,))
+        cursor.execute("SELECT id, last_name, first_name, middle_name, role, password FROM clients WHERE phone = %s", (login_val,))
         user = cursor.fetchone()
         cursor.close()
         conn.close()
@@ -83,17 +83,18 @@ def login():
         stored_pw = ''
         if user:
 
-            stored_pw = user[3] or ''
+            stored_pw = user[5] or ''
             try:
                 is_valid = check_password_hash(stored_pw, password_val)
             except Exception:
                 is_valid = False
         
         if is_valid or stored_pw == password_val:
+            full_name = f"{user[1]} {user[2]} {user[3] or ''}".strip()
             session['user_id'] = user[0]
-            session['user_name'] = user[1]
-            session['role'] = user[2]
-            return jsonify({'status': 'success', 'role': user[2]}), 200
+            session['user_name'] = full_name
+            session['role'] = user[4]
+            return jsonify({'status': 'success', 'role': user[4]}), 200
         else:
             return jsonify({'status': 'error', 'message': 'Неверный телефон(логин) или пароль'}), 401
     except Exception as e:
@@ -102,14 +103,20 @@ def login():
 @app.route('/api/register', methods=['POST'])
 def register():
     data = request.get_json()
+    last_name = (data.get('last_name') or '').strip()
+    first_name = (data.get('first_name') or '').strip()
+    middle_name = (data.get('middle_name') or '').strip() or None
+
     try:
         conn = get_db()
         cursor = conn.cursor()
         hashed_pw = generate_password_hash(data.get('password'))
         cursor.execute(
-            "INSERT INTO clients (fullname, phone, tariff, trainer_note, password, role) VALUES (%s, %s, %s, %s, %s, 'user') RETURNING id",
-            (data.get('fullname'), data.get('phone'), data.get('tariff', 'Не выбран'), data.get('trainer_note'), hashed_pw)
+            "INSERT INTO clients (last_name, first_name, middle_name, phone, trainer_note, password, role) VALUES (%s, %s, %s, %s, %s, %s, 'user') RETURNING id",
+            (last_name, first_name, middle_name, data.get('phone'), data.get('trainer_note'), hashed_pw)
         )
+
+
         new_user = cursor.fetchone()
         conn.commit()
         cursor.close()
@@ -118,13 +125,15 @@ def register():
         # Автоматический вход сразу после регистрации
         if new_user:
             session['user_id'] = new_user[0]
-            session['user_name'] = data.get('fullname')
+            session['user_name'] = f"{last_name} {first_name} {middle_name or ''}".strip()
             session['role'] = 'user'
         return jsonify({'status': 'success'}), 200
     except psycopg2.IntegrityError:
         return jsonify({'status': 'error', 'message': 'Пользователь с таким телефоном уже существует'}), 400
     except Exception as e:
+        print("ОШИБКА РЕГИСТРАЦИИ:", e)
         return jsonify({'status': 'error', 'message': str(e)}), 500
+
     
 @app.route('/api/select-tariff', methods=['POST'])
 def select_tariff():
@@ -137,7 +146,10 @@ def select_tariff():
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("UPDATE clients SET tariff = %s WHERE id = %s", (tariff, session['user_id']))
+        cursor.execute(
+            "UPDATE clients SET tariff_id = (SELECT id FROM tariffs WHERE name = %s) WHERE id = %s",
+            (tariff, session['user_id'])
+        )
         conn.commit()
         cursor.close()
         conn.close()
@@ -151,12 +163,25 @@ def get_user_tariff():
         return jsonify({'tariff': None}), 401
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT tariff FROM clients WHERE id = %s", (session['user_id'],))
+    cursor.execute("""
+        SELECT t.name FROM clients c 
+        LEFT JOIN tariffs t ON c.tariff_id = t.id 
+        WHERE c.id = %s
+    """, (session['user_id'],))
     row = cursor.fetchone()
     cursor.close()
     conn.close()
-    return jsonify({'tariff': row[0] if row else 'Не выбран'}), 200
+    return jsonify({'tariff': row[0] if row and row[0] else 'Не выбран'}), 200
 
+@app.route('/api/trainers')
+def get_trainers():
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, CONCAT_WS(' ', last_name, first_name, middle_name) FROM trainers ORDER BY last_name")
+    trainers = [{'id': r[0], 'name': r[1]} for r in cursor.fetchall()]
+    cursor.close()
+    conn.close()
+    return jsonify(trainers)
 
 # --- API РАСПИСАНИЯ ---
 @app.route('/api/schedule', methods=['GET', 'POST', 'DELETE'])
@@ -165,7 +190,13 @@ def api_schedule():
     cursor = conn.cursor()
 
     if request.method == 'GET':
-        cursor.execute("SELECT id, title, trainer, room, event_time, free_seats FROM schedule ORDER BY event_time ASC")
+        cursor.execute("""
+            SELECT s.id, s.title, CONCAT_WS(' ', t.last_name, t.first_name), s.room, s.event_time, s.free_seats 
+            FROM schedule s 
+            LEFT JOIN trainers t ON s.trainer_id = t.id 
+            ORDER BY s.event_time ASC
+        """)
+
         rows = cursor.fetchall()
         schedule_list = []
         for r in rows:
@@ -173,7 +204,7 @@ def api_schedule():
             schedule_list.append({
                 'id': r[0],
                 'title': r[1],
-                'trainer': r[2],
+                'trainer': r[2] or 'Не назначен',
                 'room': r[3],
                 'event_time': formatted_time,
                 'free_seats': r[5]
@@ -185,7 +216,7 @@ def api_schedule():
     elif request.method == 'POST':
         data = request.json
         title = data.get('title')
-        trainer = data.get('trainer')
+        trainer_id = data.get('trainer_id')
         room = data.get('room')
         event_time = data.get('event_time')
         free_seats = data.get('free_seats', 15)
@@ -194,11 +225,12 @@ def api_schedule():
             event_time = datetime.strptime(event_time, "%d.%m.%Y %H:%M")
         except ValueError:
             pass
-
         cursor.execute(
-            "INSERT INTO schedule (title, trainer, room, event_time, free_seats) VALUES (%s, %s, %s, %s, %s)",
-            (title, trainer, room, event_time, free_seats)
+            "INSERT INTO schedule (title, trainer_id, room, event_time, free_seats) VALUES (%s, %s, %s, %s, %s)",
+            (title, trainer_id, room, event_time, free_seats)
         )
+
+
         conn.commit()
         cursor.close()
         conn.close()
@@ -354,11 +386,13 @@ def api_admin_bookings():
     cursor = conn.cursor()
     try:
         cursor.execute("""
-            SELECT b.id, c.fullname, c.phone, c.tariff, c.trainer_note, s.title, b.status 
+            SELECT b.id, CONCAT_WS(' ', c.last_name, c.first_name, c.middle_name), c.phone, COALESCE(t.name, 'Не выбран'), c.trainer_note, s.title, b.status 
             FROM bookings b 
             JOIN clients c ON b.client_id = c.id 
+            LEFT JOIN tariffs t ON c.tariff_id = t.id
             LEFT JOIN schedule s ON b.workout_id = s.id
         """)
+
 
     except Exception:
         conn.rollback()
@@ -425,7 +459,7 @@ def api_admin_users():
         return jsonify([]), 403
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, fullname, phone, role FROM clients ORDER BY id ASC")
+    cursor.execute("SELECT id, CONCAT_WS(' ', last_name, first_name, middle_name), phone, role FROM clients ORDER BY id ASC")
     users = [
         {'id': u_id, 'fullname': name, 'phone': phone, 'role': role}
         for u_id, name, phone, role in cursor.fetchall()
@@ -459,19 +493,22 @@ def create_manager():
     if session.get('role') != 'admin':
         return jsonify({'status': 'error', 'message': 'Доступ запрещен'}), 403
     data = request.get_json()
-    fullname = data.get('fullname', '').strip()
+    last_name = (data.get('last_name') or '').strip()
+    first_name = (data.get('first_name') or '').strip()
+    middle_name = (data.get('middle_name') or '').strip() or None
     phone = data.get('phone', '').strip()
     password = data.get('password', '').strip()
-    if not fullname or not phone or not password:
-        return jsonify({'status': 'error', 'message': 'Заполните все поля'}), 400
+    if not last_name or not first_name or not phone or not password:
+        return jsonify({'status': 'error', 'message': 'Заполните обязательные поля'}), 400
     try:
         conn = get_db()
         cursor = conn.cursor()
         hashed_pw = generate_password_hash(password)
         cursor.execute(
-            "INSERT INTO clients (fullname, phone, tariff, trainer_note, password, role) VALUES (%s, %s, 'Сотрудник', 'Менеджер', %s, 'manager')",
-            (fullname, phone, hashed_pw)
+            "INSERT INTO clients (last_name, first_name, middle_name, phone, trainer_note, password, role) VALUES (%s, %s, %s, %s, 'Менеджер', %s, 'manager')",
+            (last_name, first_name, middle_name, phone, hashed_pw)
         )
+
         conn.commit()
         cursor.close()
         conn.close()

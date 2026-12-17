@@ -59,7 +59,7 @@
                 </div>
                 <div class="form-group">
                     <label>Тренер</label>
-                    <input type="text" id="trainer" placeholder="Алексей Смирнов" required>
+                    <select id="trainer" required style="width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text-main);"></select>
                 </div>
                 <div class="form-group">
                     <label>Зал</label>
@@ -145,6 +145,14 @@
 
     loadManagerSchedule('Понедельник');
 
+    async function loadTrainers() {
+        const res = await fetch('/api/trainers');
+        const trainers = await res.json();
+        const select = document.getElementById('trainer');
+        select.innerHTML = trainers.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+    }
+    loadTrainers();
+
     document.getElementById('addForm').addEventListener('submit', (e) => {
         e.preventDefault();
         const eventTimeVal = document.getElementById('event_time').value;
@@ -154,7 +162,7 @@
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
                 title: document.getElementById('title').value,
-                trainer: document.getElementById('trainer').value,
+                trainer_id: document.getElementById('trainer').value,
                 room: document.getElementById('room').value,
                 event_time: eventTimeVal,
                 free_seats: parseInt(document.getElementById('free_seats').value)
