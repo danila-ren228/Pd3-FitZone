@@ -73,19 +73,23 @@
 ## 6. Архитектура и структура проекта
 
 ```text
-project/
-├── frontend/                 # HTML
-├── backend/                  # Исходный код
-├── database/                 # БД
-│   └── schema.sql            # SQL-скрипты
-├── docs/                     # Документация
-│   ├── database.md           # Описание БД
-│   ├── architecture.md       # Описание архитектуры
-│   ├── er-diagram.png        # Схема БД
-│   └── images/               # Скриншоты
-│       └── main-page.png
-├── README.md
-└── .gitignore
+FitZone/
+├── static/                 # Статические файлы (стили и изображения)
+│   ├── style.css           # Таблица стилей (светлая и тёмная темы)
+│   ├── qr_max.jpg          # QR-код MAX
+│   └── qr_tg.jpg           # QR-код Telegram
+├── templates/              # HTML-шаблоны страниц
+│   ├── index.html          # Главная страница и личное меню клиента
+│   ├── manager.html        # Панель управления менеджера
+│   └── admin.html          # Панель управления администратора
+├── database/               # База данных
+│   └── schema.sql          # SQL-скрипт создания таблиц 
+├── docs/                   # Документация проекта
+│   ├── database.md         # Описание базы данных
+│   ├── er-diagram.md       # Описание ER-диаграммы
+│   └── er-diagram.png      # Схема базы данных из pgAdmin 4
+├── app.py                  # Серверная часть (Python + Flask)
+└── README.md               # Документация репозитория
 ```
 
 ## 7. Установка и запуск
